@@ -25,6 +25,7 @@ then `--apply`). To see exactly which notes and links will change first:
 - Hybrid search: `bin/setup-search.sh` installs `obsidian-hybrid-search` (pinned, outside the repo, install scripts off), keeps the index out of git and prints the MCP entry; `wiki-query` uses the tool when configured. `docs/hybrid-search.md`.
 - Encrypted pages: `scripts/wiki-private.sh` (age) with a placeholder next to each encrypted page, `check` and an optional `bin/hooks/pre-commit`. `docs/encrypted-pages.md`.
 - `SETUP.md` step 8b: how an agent installs and verifies each optional feature, one at a time.
+- Follow-ups: `wiki_write` link warnings compare the whole path (a link to a missing part of a split page was missed), ignore code and handle accents stored decomposed by macOS; `tiling-check.py` skips the parts of split pages and `AGENTS.md`; the auto-commit hook records a refused commit in `.vault-meta/hook.log` and no longer needs a `.raw/` folder.
 - Tests: `python3 -I mcp/tablinum-wiki/test_wikitools.py`, `python3 -I scripts/test_split_tools.py`, `bash scripts/test_setup_search.sh`, `bash scripts/test_wiki_private.sh` (skipped without age).
 
 ### Changed

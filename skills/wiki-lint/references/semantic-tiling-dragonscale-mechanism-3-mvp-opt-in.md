@@ -45,7 +45,8 @@ esac
 
 - Includes: every `.md` under `wiki/` **except** the exclusion set below. The scope is "candidate tileable pages," not just `type: concept`.
 - Excludes (path): anything under `wiki/folds/` or `wiki/meta/`.
-- Excludes (filename): `_index.md`, `index.md`, `log.md`, `hot.md`, `overview.md`, `dashboard.md`, `Wiki Map.md`, `getting-started.md`.
+- Excludes (filename): `_index.md`, `index.md`, `log.md`, `hot.md`, `overview.md`, `dashboard.md`, `Wiki Map.md`, `getting-started.md`, `AGENTS.md`.
+- Excludes (split pages): the parts written by `scripts/split-long-page.py`, whose `parent:` is the page their folder is named after.
 - Excludes (frontmatter): `type: meta` or `type: fold`.
 - Excludes (security): symlinks. Any page file that is a symlink, or whose resolved path escapes the vault root, is skipped.
 

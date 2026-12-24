@@ -13,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 LOCK_RETRIES = 6
@@ -47,6 +48,9 @@ SECRET_PATTERNS = {
 PRIVACY_FILE = ".vault-meta/privacy-patterns.txt"  # local, one regex per line, never shipped
 
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+FENCE = re.compile(r"^((?:[ \t]|>)*(?:(?:[-*+]|\d+[.)])[ \t]+)?)(`{3,}|~{3,})(.*)$")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
+COMMENT = re.compile(r"<!--.*?-->|%%.*?%%", re.S)
 TYPE_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 
 
@@ -190,15 +194,53 @@ def validate_frontmatter(fm: dict[str, str]) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+def blank_code(text: str) -> str:
+    """Drop code and comments but keep the line count. An unclosed fence runs to the end, as in Markdown."""
+    out, fence, quoted = [], "", False
+    for line in text.split("\n"):
+        m = FENCE.match(line)
+        if fence and quoted and not line.lstrip().startswith(">"):
+            fence = ""  # a fence opened in a quote or callout ends with it
+        if fence:
+            if m and m.group(2).startswith(fence) and not m.group(3).strip():
+                fence = ""
+            out.append("")
+        elif m and not (m.group(2)[0] == "`" and "`" in m.group(3)):
+            fence, quoted = m.group(2), ">" in m.group(1)
+            out.append("")
+        else:
+            out.append(INLINE_CODE.sub("", line))
+    return COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), "\n".join(out))
+
+
+def _norm(s: str) -> str:
+    return unicodedata.normalize("NFC", s).lower()  # macOS may store accents decomposed
+
+
+def _link_targets(vault: Path) -> set[str]:
+    """Every way a file under wiki/ can be linked: its name or any trailing part of its path, with and without .md."""
+    wiki, out = vault / "wiki", set()
+    for p in wiki.rglob("*"):
+        if not p.is_file():
+            continue
+        parts = _norm(p.relative_to(wiki).as_posix()).split("/")
+        for i in range(len(parts)):
+            tail = "/".join(parts[i:])
+            out.add(tail)
+            if tail.endswith(".md"):
+                out.add(tail[:-3])
+    return out
+
+
 def broken_links(vault: Path, text: str, limit: int = 20) -> list[str]:
-    names = {p.stem.lower() for p in (vault / "wiki").rglob("*.md")}
-    names |= {p.name.lower() for p in (vault / "wiki").rglob("*") if p.is_file() and p.suffix != ".md"}
+    known = _link_targets(vault)
     bad = []
-    for m in WIKILINK.finditer(text):
-        target = m.group(1).strip().split("/")[-1].lower()
-        target = target[:-3] if target.endswith(".md") else target
-        if target and target not in names and m.group(1).strip() not in bad:
-            bad.append(m.group(1).strip())
+    for m in WIKILINK.finditer(blank_code(text)):
+        raw = m.group(1).rstrip("\\").strip()  # [[Page\|alias]] inside a table
+        target = re.sub(r"^(?:\.{0,2}/)+", "", _norm(raw)).removeprefix("wiki/")
+        # the whole path must match: the parts of split pages all share names such as part-02
+        if target and target not in known and raw not in bad:
+            bad.append(raw)
             if len(bad) >= limit:
                 break
     return bad

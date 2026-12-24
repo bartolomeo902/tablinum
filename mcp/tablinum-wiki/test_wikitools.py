@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -124,6 +125,27 @@ class WikiToolsTest(unittest.TestCase):
         self.assertFalse(r["written"])
         self.assertFalse((self.v / "wiki/projects/demo/decisions/use-x.md").exists())
         self.assertEqual((self.v / ".vault-meta/address-counter.txt").read_text().strip(), "7")
+
+    def test_broken_links_check_the_whole_path(self):
+        for page in ("Long Page", "Other Page"):
+            (self.v / "wiki" / page).mkdir()
+        (self.v / "wiki/Long Page/part-01.md").write_text("x")
+        (self.v / "wiki/Other Page/part-02.md").write_text("x")
+        (self.v / "wiki/projects/demo/shot.png").write_bytes(b"x")
+        ok = "[[Long Page/part-01|1]] [[wiki/Long Page/part-01]] [[demo/shot.png]] ![[shot.png]] [[Existing Page.md]]"
+        self.assertEqual(w.broken_links(self.v, ok), [])
+        self.assertEqual(w.broken_links(self.v, "[[Long Page/part-02]]"), ["Long Page/part-02"])
+
+    def test_broken_links_ignore_code_and_table_escapes(self):
+        text = "`[[Nope]]`\n\n```\n[[Nope Too]]\n```\n\n| [[Existing Page\\|alias]] |\n"
+        self.assertEqual(w.broken_links(self.v, text), [])
+        text = "- item\n  ```\n  [[Nope]]\n  ```\n\n> ```\n> [[Nope]]\n\n````\n```\n[[Nope]]\n````\n\n``[[Nope]]`` [[Late]]\n\n```\n[[Nope]]\n"
+        self.assertEqual(w.broken_links(self.v, text), ["Late"])
+
+    def test_broken_links_relative_paths_and_accents(self):
+        (self.v / "wiki" / unicodedata.normalize("NFD", "Città.md")).write_text("x")
+        text = "[[../Existing Page]] [[./Existing Page]] [[/Existing Page]] [[" + unicodedata.normalize("NFC", "Città") + "]]"
+        self.assertEqual(w.broken_links(self.v, text), [])
 
     def test_broken_links_warn(self):
         r = self.write(content=PAGE + "See [[Missing Page]] and [[Existing Page|alias]].\n")

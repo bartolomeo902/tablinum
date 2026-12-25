@@ -32,7 +32,7 @@ RULES = [  # (heading regex, when to read)
     (r"^Why v", "background only"),
     (r"^Example dry-run", "for a worked example"),
 ]
-FENCE = re.compile(r"^\s*(```+|~~~+)")
+FENCE = re.compile(r"^\s*(```+|~~~+)(.*)")
 LINK = re.compile(r"(\]\()(?!https?:|mailto:|#|/|<)([^)\s]+)")
 TICKS = re.compile(r"(`)(\.\./[^`\s]+)(`)")
 
@@ -42,12 +42,18 @@ def fail(msg):
 
 
 def sections(body):
-    """Split at `## ` headings that are not inside a code fence."""
+    """Split at `## ` headings that are not inside a code fence. A fence closes only on a bare
+    run of the same character, at least as long (CommonMark), so nested examples stay whole.
+    "\\n".join(sections(body)) == body."""
     parts, fence = [[]], None
     for line in body.split("\n"):
         f = FENCE.match(line)
         if f:
-            fence = None if fence == f.group(1)[0] else (fence or f.group(1)[0])
+            run, rest = f.group(1), f.group(2)
+            if fence is None:
+                fence = run
+            elif run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
+                fence = None
         if fence is None and line.startswith("## ") and parts[-1]:
             parts.append([])
         parts[-1].append(line)
@@ -75,6 +81,8 @@ def main():
         fail(f"{os.path.basename(skill)} is already split")
 
     parts = sections(body)
+    if "\n".join(parts) != body:
+        fail("internal error: sections do not add up to the original")
     keep, moved, used = [parts[0]], [], set()
     for p in parts[1:]:
         head = p.split("\n", 1)[0][3:].strip()
@@ -99,7 +107,7 @@ def main():
     if dry:
         return
 
-    new_body = "".join(keep).rstrip("\n") + "\n\n## Reference files (read on demand)\n\n" + "\n".join(
+    new_body = "\n".join(keep).rstrip("\n") + "\n\n## Reference files (read on demand)\n\n" + "\n".join(
         f"- `references/{s}.md` — {h}: read {w}." for s, h, w, _ in moved) + "\n"
     os.makedirs(refdir, exist_ok=True)
     written = []
@@ -107,21 +115,21 @@ def main():
         for s, h, w, p in moved:
             target = os.path.join(refdir, s + ".md")
             with open(target, "w", encoding="utf-8") as fh:
-                fh.write(rewrite_links(p))
+                fh.write(rewrite_links(p).rstrip("\n") + "\n")
             written.append(target)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(fm + new_body)
         # read back: every original section is kept verbatim or moved (links rewritten)
-        now = open(path, encoding="utf-8").read()
+        now = [x.rstrip("\n") for x in sections(open(path, encoding="utf-8").read()[len(fm):])]
         for p in parts:
             if not p.strip():
                 continue
             head = p.split("\n", 1)[0]
             hit = next((x for x in moved if x[3] == p), None)
             if hit:
-                if open(os.path.join(refdir, hit[0] + ".md"), encoding="utf-8").read() != rewrite_links(p):
+                if open(os.path.join(refdir, hit[0] + ".md"), encoding="utf-8").read().rstrip("\n") != rewrite_links(p).rstrip("\n"):
                     raise RuntimeError(f"reference differs: {hit[0]}")
-            elif p not in now:
+            elif p.rstrip("\n") not in now:
                 raise RuntimeError(f"section lost: {head[:60]}")
     except Exception as e:
         with open(path, "w", encoding="utf-8") as fh:

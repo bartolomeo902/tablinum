@@ -122,6 +122,17 @@ class SplitSkillReferences(Fixture):
         self.assertIn("## Concurrency (v1.7+)", moved)
         self.assertEqual(moved.count("Take the lock before writing."), 30)
 
+    def test_nested_fences_and_tight_headings(self):
+        section = ("## Address Validation\n" + "filler text\n" * 40 + "```markdown\n## Not a section\n```bash\nx\n```\n"
+                   "````md\n```\n## Nor this\n```\n````\nlast line of the section")
+        path = os.path.join(self.tmp, "skills", "demo", "SKILL.md")
+        write(path, "---\nname: demo\ndescription: d\n---\n\n# Demo\n\nIntro.\n## Steps\n\nDo it.\n" + section + "\n## Tail\n\nEnd.\n")
+        r = run(self.skill_tool, os.path.join(self.tmp, "skills", "demo"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "skills", "demo", "references")), ["address-validation.md"])
+        self.assertEqual(read(os.path.join(self.tmp, "skills", "demo", "references", "address-validation.md")), section + "\n")
+        self.assertIn("Intro.\n## Steps\n\nDo it.\n## Tail\n\nEnd.\n", read(path))
+
     def test_second_run_is_a_no_op(self):
         path = os.path.join(self.tmp, "skills", "demo", "SKILL.md")
         write(path, self.SKILL)
